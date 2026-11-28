@@ -16,6 +16,12 @@ Coder и Reviewer получают каждый свой свежий JUnit по
 `GetReorderCandidates` — отдельное прямое поручение после адаптации и `sibling ready`.
 Реальные findings проходят штатный capture; отсутствие findings допустимо.
 
+Это описание первого canary относится к исторической адаптации. Текущий полный
+proof после реализации процедуры — восемь `GetReorderCandidatesTests` и один
+`StackAdaptationTests`, всего девять известных уникальных identities. Оба
+независимых текущих JUnit требуют root9/0/0/0, suites8/0/0/0 и1/0/0/0; исторические
+JUnit адаптации с одним тестом не являются текущей полной приёмкой.
+
 ## 2. Стек и версии
 
 **Ответ:**
@@ -24,7 +30,7 @@ Coder и Reviewer получают каждый свой свежий JUnit по
 | --- | --- | --- |
 | Платформа | macOS | Постоянные правила и корневой `README.md` |
 | SQL Server | 2019, compatibility 150 | `Sql150DatabaseSchemaProvider` в SQL-проектах |
-| Python | Уже установленный 3.12, первым в `PATH`; новый не устанавливается | Выбор проектного интерпретатора в обвязке; `PYBIN` движка сюда не переносится |
+| Python | Уже установленный 3.12 из prepared `PATH` или явного command-line `make PYBIN=<executable>`; новый не устанавливается | Только command-line выбирает проектный Python, путь с пробелами допустим; inherited `PYBIN` движка игнорируется |
 | .NET SDK | 10.0.401, `rollForward: latestFeature` | `global.json` |
 | go-sqlcmd | Уже установленный инструмент; `--encrypt-connection=mandatory -C -b` | Версию существующего инструмента фиксирует Coder в доказательстве; установка/обновление вне объёма |
 | SqlPackage | 170.5.96, локальный dotnet tool | `.config/dotnet-tools.json`; кэш `.tmp/` |
@@ -70,7 +76,10 @@ Git и не отслеживается. Ключи: `SQLCMDSERVER`, `SQLCMDDBNAM
 ## 6. Команды
 
 **Ответ:** Все проектные действия ролей выполняются объявленными целями `make`.
-Прямые SQL-команды и абсолютные пути к интерпретатору в документах не используются.
+Прямые SQL-команды не используются. По умолчанию make вызывает `python3` из PATH;
+command-line `PYBIN` задаёт один подготовленный executable, без дополнительных
+аргументов. Пустой/неисполняемый путь и неверная версия Python дают отказ 2;
+машинные пути и engine PYBIN в документы не переносятся.
 
 | Цель | Что делает | Офлайн / сеть / живая | Кто запускает | Ожидаемый результат |
 | --- | --- | --- | --- | --- |
@@ -80,7 +89,7 @@ Git и не отслеживается. Ключи: `SQLCMDSERVER`, `SQLCMDDBNAM
 | `lint` | Проверяет `Authored/` и тесты SQLFluff | Офлайн | Coder, Reviewer | Код обвязки 0 |
 | `test` | Выполняет `scripts/test_sql.py` | Офлайн | Coder, Reviewer | Код обвязки 0 |
 | `check-secrets` | Проверяет отсутствие секретов в файлах репозитория | Офлайн | Coder, Reviewer | Код обвязки 0, без раскрытия значений |
-| `db-proof JUNIT=<relative.xml>` | Сборка, проверка цели, Publish, RunAll и JUnit | Живая, запись только в проверенную dev-базу | Coder, затем независимо Reviewer | Свежий JUnit: tests=1, failures=0, errors=0, skipped=0 |
+| `db-proof JUNIT=<relative.xml>` | Сборка, проверка цели, Publish, RunAll и JUnit | Живая, запись только в проверенную dev-базу | Coder, затем независимо Reviewer | Текущий полный JUnit: tests=9, failures=0, errors=0, skipped=0; 8 тестов процедуры +1 canary |
 | `db-state` | Схемы, объекты, классы tSQLt, последние результаты | Живая, только чтение | Architect, Reviewer | Явный пустой отчёт на пустой базе; строковые выражения с `COLLATE DATABASE_DEFAULT` |
 
 **Коды выхода обвязки:** 0 — успех; 1 — тесты; 2 — конфигурация;
@@ -94,7 +103,9 @@ Git и не отслеживается. Ключи: `SQLCMDSERVER`, `SQLCMDDBNAM
 XML читается через sqlcmd с `-h -1 -y 0 -w 65535` и разбирается строго.
 JUnit хранится в `docs/code_reviews/assets/<plan-stem>/`: Coder использует
 `<name>.junit.xml`, Reviewer — собственный `<name>.review.junit.xml`.
-Должен быть ровно один testcase указанного canary, без failures/errors/skipped.
+В текущем полном отчёте должны быть все восемь тестов процедуры и ровно один
+testcase указанного canary, без failures/errors/skipped; suite sums равны root9.
+Один canary и root1/0/0/0 — исторический результат адаптации, не полный proof.
 
 `JUNIT` обязателен: относительный путь `.xml` внутри проекта, без symlink и выхода
 из корня. Если путь отслеживается Git или ответ Git неизвестен, обвязка отказывает
@@ -153,7 +164,8 @@ Publish использует `IncludeCompositeObjects=True`, `DropObjectsNotInSo
 
 **Ответ:** Независимо проверяет текущий bundle офлайн, выполняет `make db-state`
 и собственный `make db-proof` с другим JUnit. Проверяет реальные `dbo.Products`
-типа `U`, ровно один testcase, счётчики, SHA-256 и связь с проверенными байтами.
+типа `U`, ровно один canary среди текущих девяти testcase, счётчики8+1/root9,
+SHA-256 и связь с проверенными байтами.
 Проверяет сохранение маркера, отказы без публикации, старый XML, Git/symlink-границы,
 таймауты, строгий XML и очистку ошибок/вывода/JUnit.
 В доказательстве нет пароля, адреса сервера и абсолютных путей.

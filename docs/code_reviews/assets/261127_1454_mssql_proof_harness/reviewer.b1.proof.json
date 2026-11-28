@@ -1,0 +1,175 @@
+{
+  "evidence_kind": "safe diagnostic Reviewer proof; not permission or Planveyor authority",
+  "plan": "docs/plans/261127_1454_mssql_proof_harness.md",
+  "admission_ref": "docs/plans/261127_1454_mssql_proof_harness.md#Architect-QA",
+  "admission_question": "Q7",
+  "role": "Reviewer",
+  "command": "PATH=\"$PWD/.tmp/venv/bin:$PATH\" make db-proof JUNIT=docs/code_reviews/assets/261127_1454_mssql_proof_harness/reviewer.b1.junit.xml",
+  "make_rc": 0,
+  "wrapper_rc": 0,
+  "head": "ad0b2f65762c827640ff0202926329c5e44c8d61",
+  "source_pin": "bbf11a7a2b7b8e473951c4052f749b251fc42578",
+  "target_snapshot": {
+    "bundle_sha256": "fd3a8bf33e2469b37764562910b6f23b4f28cf7c842e0e3be24f3bb2d936d14d",
+    "target": "BUNDLE=current"
+  },
+  "target_files": [
+    {
+      "git_mode": "100644",
+      "path": "Makefile",
+      "sha256": "da52910330f3f69da59f1e95921fb7a18622ac9f7720d3495cc7f604d8e5fa7f",
+      "size_bytes": 842
+    },
+    {
+      "git_mode": "100644",
+      "path": "README.md",
+      "sha256": "39b7ac1ae261e7f1ed990104c1d276fb8aca465b78106e872442a87064168003",
+      "size_bytes": 19268
+    },
+    {
+      "git_mode": "100644",
+      "path": "docs/stack_brief.md",
+      "sha256": "efa71e4a71c53c39b147baeba3397fe5baf40161469d24cb19b8f31ea3eb16b6",
+      "size_bytes": 18427
+    },
+    {
+      "git_mode": "100644",
+      "path": "docs/tools/mssql_walkthrough.md",
+      "sha256": "cd8f0f8bc0148c653aed1bef3a1ec94359ebe23ff8c6256af841528085196c62",
+      "size_bytes": 139804
+    },
+    {
+      "git_mode": "100644",
+      "path": "scripts/sql.py",
+      "sha256": "e59202ec730a6aba0f5e81e33b479f231fe159aa819f0c3da4ffe6fc99937ef2",
+      "size_bytes": 37609
+    },
+    {
+      "git_mode": "100644",
+      "path": "scripts/test_sql.py",
+      "sha256": "eae232f6772a8c62b55d02734184f072efaeb18852f4112119b7b4e64d0a3636",
+      "size_bytes": 113439
+    },
+    {
+      "git_mode": "100644",
+      "path": "sql/tests/GetReorderCandidatesTests/test_T2_active_shortage_is_returned.sql",
+      "sha256": "4b4cd289a8eeedafd755ad965448067a7d0761e24e82ca3dce1dda2aa6ce80e5",
+      "size_bytes": 1004
+    }
+  ],
+  "before_after_parity": true,
+  "proof": {
+    "counts": {
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "tests": 9
+    },
+    "finished_at_utc": "2026-11-27T21:20:30Z",
+    "formatter_input_sha256": "4673a3cdaad57dc642e6d19f4eda26e656b9dbe722bc44f0191519e6cf53ec75",
+    "formatter_observed_at_utc": "2026-11-27T21:19:40Z",
+    "identities": [
+      [
+        "GetReorderCandidatesTests",
+        "test T1 empty Products returns empty result"
+      ],
+      [
+        "GetReorderCandidatesTests",
+        "test T2 active shortage is returned"
+      ],
+      [
+        "GetReorderCandidatesTests",
+        "test T3 zero and negative shortage excluded"
+      ],
+      [
+        "GetReorderCandidatesTests",
+        "test T4 on order units cover shortage"
+      ],
+      [
+        "GetReorderCandidatesTests",
+        "test T5 discontinued products excluded"
+      ],
+      [
+        "GetReorderCandidatesTests",
+        "test T6 numeric nulls treated as zero"
+      ],
+      [
+        "GetReorderCandidatesTests",
+        "test T7 smallint arithmetic does not overflow"
+      ],
+      [
+        "GetReorderCandidatesTests",
+        "test T8 result metadata and ProductID order"
+      ],
+      [
+        "StackAdaptationTests",
+        "test Products table exists"
+      ]
+    ],
+    "mtime_utc": "2026-11-27T21:19:40.035197+00:00",
+    "path": "docs/code_reviews/assets/261127_1454_mssql_proof_harness/reviewer.b1.junit.xml",
+    "regular": true,
+    "sha256": "29499c0f69a403fdaef008c83e4028889041e2332b5f5eccc05a5b4bd0961d6f",
+    "size_bytes": 1174,
+    "started_at_utc": "2026-11-27T21:19:32Z",
+    "suites": [
+      {
+        "errors": "0",
+        "failures": "0",
+        "name": "GetReorderCandidatesTests",
+        "skipped": "0",
+        "tests": "8"
+      },
+      {
+        "errors": "0",
+        "failures": "0",
+        "name": "StackAdaptationTests",
+        "skipped": "0",
+        "tests": "1"
+      }
+    ],
+    "symlink_free": true,
+    "untracked": true,
+    "wrapper_rc": 0
+  },
+  "project_environment": {
+    "python": "3.12.14",
+    "dotnet_sdk": "11.0.100",
+    "Microsoft_NETCore_App": "10.0.15",
+    "SqlPackage": "170.5.96.0",
+    "cache": "existing project-local; no restore/setup"
+  },
+  "offline": [
+    {
+      "command": "make db-build",
+      "make_rc": 0,
+      "wrapper_rc": 0
+    },
+    {
+      "command": "make test",
+      "make_rc": 0,
+      "wrapper_rc": 0,
+      "tests": 108,
+      "failures": 0,
+      "errors": 0
+    },
+    {
+      "command": "make lint",
+      "make_rc": 0,
+      "wrapper_rc": 0
+    },
+    {
+      "command": "make check-secrets",
+      "make_rc": 0,
+      "wrapper_rc": 0
+    }
+  ],
+  "transient_capture_root": ".tmp/mssql-proof-harness/20261127T211510Z-reviewer-b1-proof01",
+  "final_exact_scan": "Not executed when this receipt was frozen; sole result is appended in origin plan Evidence after final review/support materialization.",
+  "limits": [
+    "No configuration values read by the role; wrapper-only admitted invocation.",
+    "No SQL retry, Coder proof, db-state, setup/restore/Extract, target edits or project Git mutation.",
+    "Observation window bounds the observed attempt and readback, not transport-byte identity.",
+    "Deterministic cleaned XML equality does not prove independent execution."
+  ]
+}

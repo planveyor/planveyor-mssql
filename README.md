@@ -33,6 +33,13 @@ SqlPackage 170.5.96 — local dotnet tool в `.config/dotnet-tools.json`.
 SQLFluff 3.4.2 из `requirements-dev.txt`: tsql, raw, длина 120 в `.sqlfluff`.
 Обновления пакетов автоматически не выполняются.
 
+По умолчанию `make <цель>` выбирает `python3` из подготовленного PATH.
+Явный command-line `make PYBIN='<путь к подготовленному executable Python 3.12>' db-build`
+выбирает Python проекта; пробелы в пути допустимы, аргументы после executable — нет.
+Пустой, отсутствующий или неисполняемый путь даёт безопасный отказ 2; версия
+проверяется обвязкой. Унаследованный из окружения `PYBIN` движка игнорируется.
+Выбор действует только на команду и не меняет установки или shell config.
+
 `make setup` один раз восстанавливает зависимости с сетью. Supporting files,
 local tools, NuGet packages/cache, Python venv/cache и SQL obj/bin остаются в
 `.tmp/`: `dotnet-home/`, `nuget/`, `venv/`, `pip-cache/`, `build/<project>/`.
@@ -47,8 +54,11 @@ PATH, системные инструменты и настройки Codex не
 ignored и untracked. Нужны четыре непустых уникальных ключа: SQLCMDSERVER,
 SQLCMDDBNAME, SQLCMDUSER, SQLCMDPASSWORD. Файл читает только обвязка
 `scripts/sql.py`; роли значения не открывают. Это данные, не shell script.
-Offline цели файл не читают. Пароль sqlcmd передаётся через environment,
-SqlPackage — аргументом по принятому контракту однопользовательского Mac.
+`db-build`, `lint`, `test` и обычный `check-secrets` файл не читают.
+Отдельный `check-secrets-exact` читает его только внутри обвязки при явном запуске.
+Пароль получает через environment только конкретный вызов sqlcmd; Git,
+dotnet/MSBuild, SqlPackage Publish и остальные подпроцессы его не наследуют.
+SqlPackage получает пароль аргументом по принятому контракту однопользовательского Mac.
 Raw argv, SQL streams, ошибки, hostname и сведения сервера не выводятся.
 
 Git lookup считает JUNIT буквальным именем, включая pathspec magic и metacharacters.
@@ -73,7 +83,11 @@ Ambient `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE` (даже
 `ProductName nvarchar(40)`, `Shortage int`, сортировка по `ProductID ASC`.
 Восемь `GetReorderCandidatesTests` используют FakeTable и синтетические данные;
 T8 отдельно проверяет метаданные результата и ORDER BY самой процедуры.
+T2 ожидает две точные строки с дефицитом 4 и 1: потеря минимального положительного
+дефицита также должна провалить SQL assertion.
 Постоянный canary сохраняет проверку реальной таблицы без FakeTable.
+Оба файла canary проверяются по неизменяемым принятым SHA-256 в offline harness,
+поэтому коммит изменённых canary bytes не меняет ожидаемый baseline.
 
 Extract читает только Northwind во temporary tree с ExtractTarget=SchemaObjectType,
 ExtractAllTableData=False, ExtractReferencedServerScopedElements=False,
@@ -95,6 +109,7 @@ Residual CREATE USER, ALTER ROLE, GRANT, INSERT, unsafe file types или mismat
 | `make lint` | SQLFluff только Authored и tests | Coder/Reviewer, offline |
 | `make test` | Pinned source и synthetic unittest fixtures; выбранный `PLANVEYOR_RUNTIME_ROOT` обязателен, без SQL/config/cache | Coder/Reviewer, offline |
 | `make check-secrets` | Git-known/untracked nonignored и JUnit scan | Coder/Reviewer, offline |
+| `make check-secrets-exact` | Та же область плюс точные сервер/пароль из разрешённого локального источника, без SQL/сети | Только после допуска плана к действующим значениям |
 | `make db-proof JUNIT=<relative.xml>` | Build, fresh guard, Publish, RunAll, JUnit | Coder, затем Reviewer, live |
 | `make db-state` | Schema/object/class/last-result readback | Architect/Reviewer, readonly live |
 
@@ -114,6 +129,12 @@ RunAll вызывается без параметров, затем XmlResultFor
 Extract/build/lint/Publish 300 s, guard/formatter/db-state 60 s, RunAll 120 s.
 SQL и Publish автоматически не повторяются.
 
+При нарушении lint выводит только проверенные relative SQL paths из реального
+inventory `sql/Northwind/Authored` и `sql/tests`, положительную целую строку и
+код правила; descriptions и SQL не публикуются. Лексическая проверка Extract
+различает строки, экранированные identifiers и вложенные комментарии; незакрытая
+конструкция даёт отказ 2 с сохранением прежнего Imported.
+
 ## Proof и отказы
 
 JUNIT обязателен: относительный .xml внутри проекта, без symlink leaf/ancestors.
@@ -124,6 +145,20 @@ malformed/truncated/DTD/entity/duplicate documents, missing/unknown/duplicate te
 имена нормализуются только по точному разрешённому составу; порядок suites/cases
 не является идентичностью. Очищенный XML атомарно записывается; failure/error/skipped сохраняют
 красный verdict. Старый XML, успешное сообщение и synthetic test не заменяют live proof.
+
+| Результат RunAll / formatter | Действие и код обвязки |
+| --- | --- |
+| RunAll nonzero с подтверждённым failed/error test | Formatter не читается, нового XML нет, rc1 |
+| RunAll transport/read failure или timeout | Formatter не читается, нового XML нет, rc4 |
+| RunAll success, formatter даёт корректный красный XML | Новый очищенный XML записан, verdict остаётся rc1 |
+
+После успешного capture formatter, до parse фиксируются `formatter_input_sha256`
+и `formatter_observed_at_utc` (UTC `YYYY-MM-DDTHH:MM:SSZ`). SHA-256 относится к
+UTF-8 представлению фактической строки input: subprocess уже заменил invalid UTF-8
+и нормализовал переводы строк. Это не hash транспортных bytes. Поля печатаются
+только после valid parse, custody recheck и atomic write, также для valid-red;
+они не добавляются в XML и не меняют verdict. Разные input metadata могут дать
+одинаковый cleaned XML; hash/UTC сами по себе не доказывают независимость ролей.
 
 Coder и Reviewer последовательно создают разные JUnit в
 `docs/code_reviews/assets/<plan-stem>/`: `<name>.junit.xml` и
@@ -154,6 +189,14 @@ phase/category/rc/reason. Credentials, private paths и SQL streams в evidence
 не сохраняются. `check-secrets` не читает .git, .tmp или .env.local и не печатает
 найденные значения. Missing prerequisites закрывают через owning role, без
 изменения сервера/прав и без неявного альтернативного инструмента.
+
+Обычный scan подтверждает только отсутствие заданных шаблонов. Explicit exact scan
+добавляет literal UTF-8 match сервера и пароля, без regex, case-folding и минимальной
+длины; значения не передаются в argv и не выводятся. Оба режима используют один
+inventory, включая explicit JUNIT и XML assets, и прежние исключения `.git`, `.tmp`,
+конфигурационного источника и binary-like файлов. Invalid/missing source или unknown
+Git дают rc2, valid no-match — rc0. Финальную exact-сверку выполняют после создания
+обоих новых JUnit и итоговых review artifacts; ранний scan их не покрывает.
 
 Автоматический commit запрещён. В ручном режиме в консоли (`human_explicit`)
 commit выполняет только `close --commit` с явного разрешения человека на

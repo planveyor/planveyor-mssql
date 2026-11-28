@@ -6,7 +6,9 @@ public output; the XML artifact is reconstructed from validated semantic fields.
 from __future__ import annotations
 
 import ctypes
+from datetime import datetime, timezone
 import errno
+import hashlib
 import io
 import json
 import os
@@ -135,6 +137,55 @@ def directory_exchange(new: Path, old: Path):
         refuse(5, 'extract', 'atomic-exchange-failed')
 
 
+def sql_code_tokens(source: str):
+    """Lex code only; comments are whitespace, quoted values break word pairs."""
+    tokens = []
+    i, size = 0, len(source)
+    while i < size:
+        char = source[i]
+        if char.isspace():
+            i += 1
+        elif source.startswith('--', i):
+            i += 2
+            while i < size and source[i] not in '\r\n':
+                i += 1
+        elif source.startswith('/*', i):
+            depth, i = 1, i + 2
+            while i < size and depth:
+                if source.startswith('/*', i):
+                    depth, i = depth + 1, i + 2
+                elif source.startswith('*/', i):
+                    depth, i = depth - 1, i + 2
+                else:
+                    i += 1
+            if depth:
+                refuse(2, 'extract', 'unterminated-source-sql')
+        elif char in "'\"[":
+            end = ']' if char == '[' else char
+            i += 1
+            while i < size:
+                if source[i] == end:
+                    i += 1
+                    if i < size and source[i] == end:
+                        i += 1
+                    else:
+                        break
+                else:
+                    i += 1
+            else:
+                refuse(2, 'extract', 'unterminated-source-sql')
+            tokens.append('<quoted>')
+        elif char.isalnum() or char in '_@$#':
+            start = i
+            while i < size and (source[i].isalnum() or source[i] in '_@$#'):
+                i += 1
+            tokens.append(source[start:i].upper())
+        else:
+            tokens.append(char)
+            i += 1
+    return tokens
+
+
 def normalize_extract(tree: Path):
     counts = dict.fromkeys(EXTRACT_COUNTS, 0)
     # Validate types before pruning: an ignored security name must not hide a link.
@@ -164,9 +215,10 @@ def normalize_extract(tree: Path):
             sql = p.read_text(encoding='utf-8-sig')
         except (OSError, UnicodeError):
             refuse(2, 'extract', 'unreadable-artifact')
-        # Comments cannot separate otherwise forbidden keywords undetected.
-        sql = re.sub(r'/\*.*?\*/|--[^\n]*', ' ', sql, flags=re.S)
-        if re.search(r'\b(?:CREATE\s+USER|ALTER\s+ROLE|GRANT|INSERT)\b', sql, re.I):
+        tokens = sql_code_tokens(sql)
+        if (any(token in ('GRANT', 'INSERT') for token in tokens)
+                or any(pair in (('CREATE', 'USER'), ('ALTER', 'ROLE'))
+                       for pair in zip(tokens, tokens[1:]))):
             refuse(2, 'extract', 'forbidden-source-sql')
     if counts != EXTRACT_COUNTS:
         refuse(2, 'extract', 'artifact-count-mismatch')
@@ -305,10 +357,10 @@ class Stack:
         for key in KEYS:
             self.env.pop(key, None)
 
-    def run(self, argv, *, timeout, code, phase, return_failure=False):
+    def run(self, argv, *, timeout, code, phase, return_failure=False, env=None):
         try:
             result = self.executor(list(map(str, argv)), cwd=self.root,
-                                   env=self.env.copy(), timeout=timeout)
+                                   env=(self.env if env is None else env).copy(), timeout=timeout)
         except subprocess.TimeoutExpired:
             refuse(code, phase, 'timeout')
         except (OSError, ValueError):
@@ -409,7 +461,6 @@ class Stack:
         if set(values) != set(KEYS):
             refuse(2, 'configuration', 'dotenv-missing-key')
         self.connection = values
-        self.env.update(values)
         return values
 
     def tools(self, *, live=False, dotnet=True):
@@ -465,23 +516,39 @@ class Stack:
     def lint(self):
         self.cache()
         self.tools(dotnet=False)
+        inventory = set()
+        for directory in ('sql/Northwind/Authored', 'sql/tests'):
+            for path in (self.root / directory).rglob('*.sql'):
+                relative = path.relative_to(self.root).as_posix()
+                try:
+                    if safe_path(self.root, relative).is_file():
+                        inventory.add(relative)
+                except Refusal:
+                    continue
         result = self.run([self.root / '.tmp/venv/bin/sqlfluff', 'lint', '--format', 'json',
                            'sql/Northwind/Authored', 'sql/tests'], timeout=300, code=5,
                           phase='lint', return_failure=True)
         if result.returncode:
             try:
                 reports = json.loads(result.stdout)
-                codes = sorted({v['code'] for report in reports for v in report['violations']
-                                if re.fullmatch(r'[A-Z][A-Z0-9]{2,8}', v['code'])})
-                print('lint rule-codes=' + ','.join(codes))
+                locations = []
+                codes = set()
                 for report in reports:
-                    name = report.get('filepath', '')
-                    if name in ('sql/tests/StackAdaptationTests/StackAdaptationTests.sql',
-                                'sql/tests/StackAdaptationTests/test_Products_table_exists.sql'):
-                        for v in report['violations']:
-                            if v['code'] in codes and isinstance(v.get('start_line_no'), int):
-                                print(f'lint file={name} line={v["start_line_no"]} rule={v["code"]}')
-            except (ValueError, TypeError, KeyError):
+                    if not isinstance(report, dict):
+                        continue
+                    for violation in report.get('violations', []):
+                        code = violation.get('code')
+                        if not isinstance(code, str) or not re.fullmatch(r'[A-Z][A-Z0-9]{2,8}', code):
+                            continue
+                        codes.add(code)
+                        name, line = report.get('filepath'), violation.get('start_line_no')
+                        if name in inventory and type(line) is int and line > 0:
+                            locations.append((name, line, code))
+                codes = sorted(codes)
+                print('lint rule-codes=' + ','.join(codes))
+                for name, line, code in locations:
+                    print(f'lint file={name} line={line} rule={code}')
+            except (ValueError, TypeError, KeyError, AttributeError):
                 pass
             refuse(5, 'lint', 'command-failed')
 
@@ -520,7 +587,8 @@ class Stack:
                 '-U', self.connection[KEYS[2]], '-h', '-1']
         argv.extend(['-y', '0', '-w', '65535'] if xml else ['-W', '-s', '|'])
         argv.extend(['-Q', query])
-        return self.run(argv, timeout=timeout, code=4, phase=phase, return_failure=return_failure)
+        return self.run(argv, timeout=timeout, code=4, phase=phase, return_failure=return_failure,
+                        env={**self.env, 'SQLCMDPASSWORD': self.connection['SQLCMDPASSWORD']})
 
     def guard(self):
         if self.connection[KEYS[1]].strip().casefold() == 'northwind':
@@ -573,11 +641,15 @@ class Stack:
                                      r'\[(?:Fail|Error)\]', text, re.I))
             refuse(1 if is_test else 4, 'run-all', 'test-failed' if is_test else 'read-failed')
         xml = self.sqlcmd('EXEC tSQLt.XmlResultFormatter;', 'formatter', 60, xml=True).stdout
+        formatter_input_sha256 = hashlib.sha256(xml.encode('utf-8')).hexdigest()
+        formatter_observed_at_utc = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         data, counts = parse_junit(xml)
         # Recheck custody before durable replacement; no rediscovery/reseed.
         if self.junit_path(value) != path:
             refuse(2, 'junit', 'path-changed')
         atomic_write(path, data)
+        print(f'formatter_input_sha256={formatter_input_sha256} '
+              f'formatter_observed_at_utc={formatter_observed_at_utc}')
         if counts != {'tests': sum(map(len, EXPECTED_TESTS.values())), 'failures': 0, 'errors': 0, 'skipped': 0}:
             refuse(1, 'junit', 'test-result-not-green')
         names = [case.get('classname') + '.' + case.get('name')
@@ -617,9 +689,12 @@ class Stack:
                 refuse(4, 'state', 'invalid-result-readback')
             print('db-state last-results Success={Success} Failure={Failure} Error={Error}; contextual-only'.format(**counts))
 
-    def secrets(self, junit=''):
+    def secrets(self, junit='', *, exact=False):
+        values = self.config() if exact else None
+        needles = [values[key].encode('utf-8') for key in ('SQLCMDSERVER', 'SQLCMDPASSWORD')] if exact else []
         known = self.git('ls-files', '-z', '--cached', '--others', '--exclude-standard')
-        if known.returncode or known.stderr or (known.stdout and not known.stdout.endswith('\x00')):
+        if (known.returncode or known.stderr or '\ufffd' in known.stdout
+                or (known.stdout and not known.stdout.endswith('\x00'))):
             refuse(2, 'secrets', 'unknown-git-inventory')
         paths = set(known.stdout.rstrip('\x00').split('\x00')) if known.stdout else set()
         if junit:
@@ -643,8 +718,9 @@ class Stack:
                 refuse(2, 'secrets', 'unreadable-file')
             if b'\x00' in data:
                 continue
-            if leak.search(data.decode('utf-8', 'replace')):
-                print('secrets rejected-file=' + json.dumps(relative, ensure_ascii=True))
+            if any(needle in data for needle in needles) or leak.search(data.decode('utf-8', 'replace')):
+                print('secrets rejected-file=<redacted>' if exact else
+                      'secrets rejected-file=' + json.dumps(relative, ensure_ascii=True))
                 refuse(2, 'secrets', 'sensitive-content')
 
 
@@ -663,10 +739,12 @@ def main(argv=None):
             for test, _ in result.failures + result.errors:
                 print('offline failed=' + test.id())
             code = 0 if result.wasSuccessful() else 1
-        elif phase in ('setup', 'db-extract', 'db-build', 'lint', 'db-proof', 'db-state', 'check-secrets'):
+        elif phase in ('setup', 'db-extract', 'db-build', 'lint', 'db-proof', 'db-state',
+                       'check-secrets', 'check-secrets-exact'):
             actions = {'setup': stack.setup, 'db-extract': stack.extract, 'db-build': stack.build,
                        'lint': stack.lint, 'db-proof': lambda: stack.proof(os.environ.get('JUNIT', '')),
-                       'db-state': stack.state, 'check-secrets': lambda: stack.secrets(os.environ.get('JUNIT', ''))}
+                       'db-state': stack.state, 'check-secrets': lambda: stack.secrets(os.environ.get('JUNIT', '')),
+                       'check-secrets-exact': lambda: stack.secrets(os.environ.get('JUNIT', ''), exact=True)}
             actions[phase]()
             code = 0
         else:

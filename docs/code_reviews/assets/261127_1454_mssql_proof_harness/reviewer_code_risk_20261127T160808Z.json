@@ -1,0 +1,266 @@
+{
+  "run_id": "reviewer_code_risk-20261127T160808Z",
+  "lane_id": "reviewer_code_risk",
+  "runner_id": "codex",
+  "session_key": "reviewer_code_risk",
+  "sid": "N/A (why=native collab SID не предоставлен; private identity не собиралась)",
+  "profile": "native-collab",
+  "model": "gpt-6.1-sol",
+  "reasoning_effort": "ultra",
+  "prompt_file": "docs/tools/prompts/reviewer_status_driven.md",
+  "target_ref": "BUNDLE=current",
+  "coverage_domains": [
+    "correctness",
+    "tests quality",
+    "security/privacy",
+    "subprocess/timeouts",
+    "races/locks/atomicity",
+    "data/migrations",
+    "performance",
+    "observability",
+    "integrations",
+    "supply chain",
+    "failure semantics"
+  ],
+  "findings": [
+    {
+      "id": "risk:R1",
+      "severity": "S1 Blocker",
+      "domain": "security/privacy",
+      "title": "Exact-scan раскрывает искомое значение через имя отклонённого файла",
+      "source_refs": [
+        "scripts/sql.py:721",
+        "scripts/sql.py:722",
+        "scripts/test_sql.py:325",
+        "docs/plans/261127_1454_mssql_proof_harness.md#Architect-QA"
+      ]
+    }
+  ],
+  "lane_status": "complete",
+  "no_findings_reason": "N/A (why=обнаружен risk:R1)",
+  "limits": [
+    "Только статический risk review, read-only structured audit сохранённых артефактов Coder и required risk evidence/support writes; make/offline/db-proof/check-secrets-exact в этой lane не запускались.",
+    "Действующий .env.local не открывался, значения подключения не читались; SQL/live, setup/restore/Extract, изменение targets/draft, stage/commit/push и subagents не выполнялись.",
+    "risk:R1 подтверждён детерминированной трассировкой source на вымышленных данных; synthetic runtime reproduction не запускалась, чтобы сохранить объявленную make-only lane и переданный contracts/finalizer самостоятельный offline proof.",
+    "Сохранённый Coder proof проверен по текущему XML, safe log, capture window и before/after snapshots; это не независимый Reviewer runtime proof. Терминальный make rc0 известен из Coder evidence, wrapper rc0 прочитан непосредственно в retained log.",
+    "Top-level Ready for Review и открытые live AC не меняются; canonical blocker lineage, aggregate verdict, final review/status и решение о дальнейшем live продолжении принадлежат contracts/finalizer."
+  ],
+  "written_at": "2026-11-27T16:08:08Z",
+  "current": true,
+  "source_refs": [
+    "docs/plans/261127_1454_mssql_proof_harness.md",
+    "docs/code_drafts/261127_1454_mssql_proof_harness__code_draft.md",
+    "docs/tools/prompts/reviewer_status_driven.md",
+    "docs/playbooks/review_staged_or_commit.md",
+    "docs/adr/003-single-live-review-route.md",
+    "docs/adr/004-exact-bundle-truth-and-closeout.md",
+    "docs/adr/010-trusted-local-git-metadata-boundary.md",
+    "Makefile",
+    "scripts/sql.py",
+    "scripts/test_sql.py",
+    "sql/tests/GetReorderCandidatesTests/test_T2_active_shortage_is_returned.sql",
+    "README.md",
+    "docs/stack_brief.md",
+    "docs/tools/mssql_walkthrough.md",
+    "docs/testing_runbook.md",
+    "docs/code_reviews/assets/261127_1454_mssql_proof_harness/coder.junit.xml",
+    ".tmp/mssql-proof-harness/20261127T155104Z-coder-proof01/coder.db-proof.log",
+    ".tmp/mssql-proof-harness/20261127T155104Z-coder-proof01/coder.before.snapshot.json",
+    ".tmp/mssql-proof-harness/20261127T155104Z-coder-proof01/coder.after.snapshot.json",
+    ".tmp/mssql-proof-harness/20261127T145604Z-offline01/offline.before.snapshot.json",
+    ".tmp/mssql-proof-harness/20261127T145604Z-offline01/offline.after.snapshot.json"
+  ],
+  "delta": "Exact7: formatter hash/UTC, lexical SQL tokens, subprocess credential isolation, new exact matcher, inventory-bound lint locations, immutable canary expectations, T2 Shortage1 и make Python selector; три synchronous docs.",
+  "outcome": "Risk lane завершена с одним S1 security/privacy finding; contracts/finalizer должен независимо оценить risk:R1 и создать единственный review с aggregate verdict.",
+  "finding_details": [
+    {
+      "id": "risk:R1",
+      "location": "scripts/sql.py:721-723",
+      "trigger": "Только вымышленный пример: разрешённый regular untracked notes/FixtureHost.txt содержит bare FixtureHost; конфигурационный server внутри штатной exact-обвязки равен FixtureHost.",
+      "static_trace": "Literal matcher на строке721 срабатывает по содержимому; строка722 без redaction передаёт relative в json.dumps и stdout. Для ASCII FixtureHost JSON escaping сохраняет значение: secrets rejected-file=\"notes/FixtureHost.txt\". Аналогичен пароль в имени либо ancestor path. Файл/metadata не обязаны быть злонамеренными; обычная выгрузка или заметка с server в имени достаточна.",
+      "impact": "Новый exact refusal сам публикует значение server/password в сохраняемом stdout/log, нарушая фактический A1 и S3-3. Bare content раньше мог проходить обычный pattern scan, поэтому новая exact ветка делает утечку достижимой. JSON escaping не является redaction.",
+      "recommendation": "В exact-mode не печатать plaintext path с искомыми значениями: скрыть rejected-file целиком либо redact все server/password occurrences в отображаемом path до вывода. Добавить synthetic public-make regressions для server и password в basename и ancestor, проверяющие отсутствие значений в stdout/stderr при rc2.",
+      "test_gap": "Новые public exact tests держат чувствительное содержимое в bare.txt и XML с нейтральными именами; assertNotIn проверяет только эти случаи. Нет sensitive-value-in-path case.",
+      "proof_boundary": "Source-level deterministic trace; runtime reproduction и реальные значения не использовались. Нет .git tampering, foreign root или concurrent metadata mutation; unsupported-environment исключение ADR010 неприменимо."
+    }
+  ],
+  "audit_observations": {
+    "canonical_target": {
+      "head": "ad0b2f65762c827640ff0202926329c5e44c8d61",
+      "bundle_sha256": "af916ba29b202d33e0564c1b2450193495ece127e8804e9054b8a87020da3907",
+      "target_count": 7,
+      "scope_check": "rc0/scope_ok; selected not_selected до записи первой risk lane, final review planned",
+      "plan_lint": "rc0 до записи",
+      "exact_diff_check": "git diff HEAD --check по explicit target/lifecycle paths rc0",
+      "target_mode_changes": false
+    },
+    "artifact_audit": {
+      "snapshot_projections_equal": true,
+      "target_records_match_current_bytes": true,
+      "snapshot_count": 4,
+      "head": "ad0b2f65762c827640ff0202926329c5e44c8d61",
+      "bundle_sha256": "af916ba29b202d33e0564c1b2450193495ece127e8804e9054b8a87020da3907",
+      "target_count": 7,
+      "coder_junit": {
+        "path": "docs/code_reviews/assets/261127_1454_mssql_proof_harness/coder.junit.xml",
+        "sha256": "29499c0f69a403fdaef008c83e4028889041e2332b5f5eccc05a5b4bd0961d6f",
+        "size_bytes": 1174,
+        "root": {
+          "tests": 9,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        },
+        "suites": [
+          {
+            "name": "GetReorderCandidatesTests",
+            "tests": 8,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0
+          },
+          {
+            "name": "StackAdaptationTests",
+            "tests": 1,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0
+          }
+        ],
+        "unique_identities": 9,
+        "exact_inventory": true,
+        "mtime_utc": "2026-11-27T15:51:59.485044+00:00",
+        "formatter_input_sha256": "a343eb10cc5341102ad7b3ab74f1e6cda95d6cdc0581c006964fc0889a63b63f",
+        "formatter_observed_at_utc": "2026-11-27T15:51:59Z",
+        "attempt_started": "2026-11-27T15:51:45Z",
+        "attempt_finished": "2026-11-27T15:52:20Z"
+      },
+      "retained_offline": {
+        "wrapper_rc": 0,
+        "tests": 107,
+        "failures": 0,
+        "errors": 0
+      },
+      "canary_hashes_match": true
+    },
+    "reviewer_runtime_attempts": 0,
+    "reviewer_xml_state": "Не использован для closure; собственный Reviewer proof ещё не выполнялся.",
+    "current_review_state": "planned; final artifact не создавался",
+    "contract_preservation": "Прочитаны unchanged config/JUNIT/target guard/Publish/RunAll/parser/atomic chain. SQLCMDPASSWORD создаётся в отдельном env sqlcmd; lexer comments/quoted boundaries, make value-preserving export, formatter-before-parse-after-write receipt и retained negative tests не дали дополнительных risk findings."
+  },
+  "target_snapshot":
+{
+  "bundle_sha256": "af916ba29b202d33e0564c1b2450193495ece127e8804e9054b8a87020da3907",
+  "code_draft": "docs/code_drafts/261127_1454_mssql_proof_harness__code_draft.md",
+  "files": [
+    {
+      "git_mode": "100644",
+      "path": "Makefile",
+      "sha256": "da52910330f3f69da59f1e95921fb7a18622ac9f7720d3495cc7f604d8e5fa7f",
+      "size_bytes": 842
+    },
+    {
+      "git_mode": "100644",
+      "path": "README.md",
+      "sha256": "39b7ac1ae261e7f1ed990104c1d276fb8aca465b78106e872442a87064168003",
+      "size_bytes": 19268
+    },
+    {
+      "git_mode": "100644",
+      "path": "docs/stack_brief.md",
+      "sha256": "efa71e4a71c53c39b147baeba3397fe5baf40161469d24cb19b8f31ea3eb16b6",
+      "size_bytes": 18427
+    },
+    {
+      "git_mode": "100644",
+      "path": "docs/tools/mssql_walkthrough.md",
+      "sha256": "cd8f0f8bc0148c653aed1bef3a1ec94359ebe23ff8c6256af841528085196c62",
+      "size_bytes": 139804
+    },
+    {
+      "git_mode": "100644",
+      "path": "scripts/sql.py",
+      "sha256": "f4d97fdeaafbb815679ed4e9d9edb596feadf782c741fc09e4c33ae522a7cc94",
+      "size_bytes": 37538
+    },
+    {
+      "git_mode": "100644",
+      "path": "scripts/test_sql.py",
+      "sha256": "d2d92cda82e2f3833d22fed2f9032673a4f9f14a5b9510bfba1a99162a29fadc",
+      "size_bytes": 111450
+    },
+    {
+      "git_mode": "100644",
+      "path": "sql/tests/GetReorderCandidatesTests/test_T2_active_shortage_is_returned.sql",
+      "sha256": "4b4cd289a8eeedafd755ad965448067a7d0761e24e82ca3dce1dda2aa6ce80e5",
+      "size_bytes": 1004
+    }
+  ],
+  "hash_basis": "sha256 over canonical JSON (ensure_ascii=False, sort_keys=True, separators=(',', ':')) of hash_basis_payload; targets come from the primary code_draft_meta.targets, are normalized to repo-relative POSIX paths, sorted by path, and each file authenticates its bytes plus normalized git_mode (100755 iff the owner-execute bit is set, otherwise 100644)",
+  "hash_basis_payload": {
+    "algorithm": "sha256",
+    "files": [
+      {
+        "git_mode": "100644",
+        "path": "Makefile",
+        "sha256": "da52910330f3f69da59f1e95921fb7a18622ac9f7720d3495cc7f604d8e5fa7f",
+        "size_bytes": 842
+      },
+      {
+        "git_mode": "100644",
+        "path": "README.md",
+        "sha256": "39b7ac1ae261e7f1ed990104c1d276fb8aca465b78106e872442a87064168003",
+        "size_bytes": 19268
+      },
+      {
+        "git_mode": "100644",
+        "path": "docs/stack_brief.md",
+        "sha256": "efa71e4a71c53c39b147baeba3397fe5baf40161469d24cb19b8f31ea3eb16b6",
+        "size_bytes": 18427
+      },
+      {
+        "git_mode": "100644",
+        "path": "docs/tools/mssql_walkthrough.md",
+        "sha256": "cd8f0f8bc0148c653aed1bef3a1ec94359ebe23ff8c6256af841528085196c62",
+        "size_bytes": 139804
+      },
+      {
+        "git_mode": "100644",
+        "path": "scripts/sql.py",
+        "sha256": "f4d97fdeaafbb815679ed4e9d9edb596feadf782c741fc09e4c33ae522a7cc94",
+        "size_bytes": 37538
+      },
+      {
+        "git_mode": "100644",
+        "path": "scripts/test_sql.py",
+        "sha256": "d2d92cda82e2f3833d22fed2f9032673a4f9f14a5b9510bfba1a99162a29fadc",
+        "size_bytes": 111450
+      },
+      {
+        "git_mode": "100644",
+        "path": "sql/tests/GetReorderCandidatesTests/test_T2_active_shortage_is_returned.sql",
+        "sha256": "4b4cd289a8eeedafd755ad965448067a7d0761e24e82ca3dce1dda2aa6ce80e5",
+        "size_bytes": 1004
+      }
+    ],
+    "schema_version": "review_target_snapshot.hash_basis.v2"
+  },
+  "plan": "docs/plans/261127_1454_mssql_proof_harness.md",
+  "schema_version": "review_target_snapshot.v2",
+  "target": "BUNDLE=current bundle_sha256=af916ba29b202d33e0564c1b2450193495ece127e8804e9054b8a87020da3907",
+  "target_paths": [
+    "Makefile",
+    "README.md",
+    "docs/stack_brief.md",
+    "docs/tools/mssql_walkthrough.md",
+    "scripts/sql.py",
+    "scripts/test_sql.py",
+    "sql/tests/GetReorderCandidatesTests/test_T2_active_shortage_is_returned.sql"
+  ],
+  "target_snapshot": {
+    "bundle_sha256": "af916ba29b202d33e0564c1b2450193495ece127e8804e9054b8a87020da3907",
+    "target": "BUNDLE=current"
+  }
+}
+}
+

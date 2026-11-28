@@ -1,5 +1,6 @@
 """Offline refusal/ordering tests; all connection values and SQL trees synthetic."""
 import contextlib
+from datetime import datetime, timezone
 import hashlib
 import io
 import json
@@ -7,7 +8,9 @@ import os
 from pathlib import Path
 import re
 import shutil
+import shlex
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -54,6 +57,12 @@ LOCAL_FILES = ['docs/tools/prompts/' + name + '.md' for name in
                 'coder_migrations_gate', 'reviewer_status_driven')] + [
                'docs/playbooks/' + name + '.md' for name in
                ('review_staged_or_commit', 'review_merge_range', 'post_merge_audit')]
+CANARY_SHA256 = {
+    'sql/tests/StackAdaptationTests/StackAdaptationTests.sql':
+        'ad3a6fa1d3e0f23967c01b7bbb882f038fbd675d83aa68960a21816e64eaa46e',
+    'sql/tests/StackAdaptationTests/test_Products_table_exists.sql':
+        '4651a095fed6cc98db249585ac8dea5838d216251ef24b0d091dd72228713563',
+}
 
 
 def recount_fixture(root):
@@ -129,7 +138,7 @@ class FakeExecutor:
             make_tree(tree)
             self.extract_edit(tree)
         elif kind == 'guard':
-            name = env['SQLCMDDBNAME'].encode('utf-16-le').hex()
+            name = argv[argv.index('-d') + 1].encode('utf-16-le').hex()
             out = self.guard_output if self.guard_output is not None else name + '|1|0\n'
         elif kind == 'formatter':
             out = self.xml
@@ -186,8 +195,33 @@ class Fixture(unittest.TestCase):
     def prove(self, path='reports/canary.xml'):
         return self.stack.proof(path)
 
+    def make_goal(self, goal, *assignments, environ=None):
+        scripts = self.root / 'scripts'
+        scripts.mkdir(exist_ok=True)
+        (scripts / 'sql.py').write_bytes((sql.ROOT / 'scripts/sql.py').read_bytes())
+        return subprocess.run(['make', '-f', str(sql.ROOT / 'Makefile'), goal, *assignments],
+                              cwd=self.root, env=dict(os.environ if environ is None else environ),
+                              text=True, capture_output=True, timeout=30)
+
 
 class ConfigTests(Fixture):
+    def test_connection_environment_is_scoped_even_after_failure(self):
+        self.stack.config()
+        self.assertTrue(all(key not in self.stack.env for key in sql.KEYS))
+        for outcome in (None, (1, 'fixture-secret', ''), subprocess.TimeoutExpired('hidden', 60)):
+            self.fake.overrides = {} if outcome is None else {'guard': outcome}
+            if outcome is None:
+                self.stack.guard()
+            else:
+                self.code(4, self.stack.guard)
+            self.stack.git('rev-parse', '--show-toplevel')
+            self.stack.build()
+            self.stack.run(['other-child'], timeout=10, code=2, phase='fixture')
+        for argv, env, _ in self.fake.calls:
+            expected = {'SQLCMDPASSWORD': SYNTHETIC['SQLCMDPASSWORD']} if '-Q' in argv else {}
+            self.assertEqual(expected, {key: env[key] for key in sql.KEYS if key in env})
+        self.assertTrue(all(key not in self.stack.env for key in sql.KEYS))
+
     def test_supported_sdk_versions(self):
         with patch('sql.platform.system', return_value='Darwin'), \
                 patch('sql.sys.version_info', (3, 12, 0)), \
@@ -288,6 +322,148 @@ class ConfigTests(Fixture):
 
 
 class SetupBuildTests(Fixture):
+    def test_public_exact_scan_literal_values_and_no_tool_discovery(self):
+        bin_dir = self.root / 'tools'
+        bin_dir.mkdir()
+        marker = self.root / 'tool-called'
+        for name in ('dotnet', 'sqlcmd'):
+            tool = bin_dir / name
+            tool.write_text('#!/bin/sh\ntouch tool-called\nexit 99\n')
+            tool.chmod(0o700)
+        environment = {**os.environ, 'PATH': str(bin_dir) + ':' + os.environ['PATH']}
+        bare = self.root / 'bare.txt'
+        cases = (('FixtureHost', 'RarePassword', 'fixturehost rarepassword'),
+                 ('srv[1].*', 'pw$(x);[]', 'srv1abc pwx'), ('Ю', 'Ж', 'safe bytes'))
+        for index, (server, password, near) in enumerate(cases):
+            values = {**SYNTHETIC, 'SQLCMDSERVER': server, 'SQLCMDPASSWORD': password}
+            self.dotenv(values)
+            bare.write_text(near)
+            result = self.make_goal('check-secrets-exact', environ=environment)
+            with self.subTest(case=index, step='near'):
+                self.assertEqual(0, result.returncode)
+            for value in (server, password):
+                bare.write_text('bare ' + value)
+                ordinary = self.make_goal('check-secrets', environ=environment)
+                with self.subTest(case=index, step='ordinary'):
+                    self.assertEqual(0, ordinary.returncode)
+                result = self.make_goal('check-secrets-exact', environ=environment)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn('rc=2 reason=sensitive-content', result.stdout)
+                self.assertNotIn(value, result.stdout + result.stderr)
+                self.assertFalse(any(value in arg for arg in result.args))
+            bare.write_text('safe')
+        self.assertFalse(marker.exists())
+
+    def test_public_exact_scan_redacts_secret_basenames_and_ancestors(self):
+        values = {**SYNTHETIC, 'SQLCMDSERVER': 'FixtureHost', 'SQLCMDPASSWORD': 'FixturePassword'}
+        self.dotenv(values)
+        for key in ('SQLCMDSERVER', 'SQLCMDPASSWORD'):
+            for location in ('basename', 'ancestor'):
+                with self.subTest(key=key, location=location):
+                    value = values[key]
+                    relative = ('notes/prefix-' + value + '-suffix.txt' if location == 'basename'
+                                else 'notes/' + value + '/safe.txt')
+                    path = self.root / relative
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(value)
+                    self.assertEqual(0, self.make_goal('check-secrets').returncode)
+                    result = self.make_goal('check-secrets-exact')
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn('rc=2 reason=sensitive-content', result.stdout)
+                    self.assertIn('secrets rejected-file=<redacted>', result.stdout)
+                    self.assertNotIn(relative, result.stdout + result.stderr)
+                    for secret in (values['SQLCMDSERVER'], values['SQLCMDPASSWORD']):
+                        self.assertNotIn(secret, result.stdout + result.stderr)
+                    path.unlink()
+        # The pattern-only refusal in exact mode must hide the path as well.
+        path = self.root / 'notes/FixtureHost-FixturePassword.txt'
+        path.write_text('Password' + '=pattern-only;')
+        result = self.make_goal('check-secrets-exact')
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('rc=2 reason=sensitive-content', result.stdout)
+        self.assertIn('secrets rejected-file=<redacted>', result.stdout)
+        for secret in (values['SQLCMDSERVER'], values['SQLCMDPASSWORD']):
+            self.assertNotIn(secret, result.stdout + result.stderr)
+
+    def test_public_exact_scan_inventory_explicit_junit_and_late_assets(self):
+        result = self.make_goal('check-secrets-exact')
+        self.assertEqual(0, result.returncode)
+        for tracked in (False, True):
+            path = self.root / 'bare.txt'
+            path.write_text(SYNTHETIC['SQLCMDSERVER'])
+            if tracked:
+                subprocess.run(['git', '-C', str(self.root), 'add', '--', 'bare.txt'], check=True)
+            result = self.make_goal('check-secrets-exact')
+            self.assertIn('rc=2 reason=sensitive-content', result.stdout)
+            path.write_text('safe')
+        (self.root / '.gitignore').write_text('.env.local\n.tmp/\nreports/\ndocs/code_reviews/assets/\n')
+        ignored = self.root / '.tmp/ignored.txt'
+        ignored.write_text(SYNTHETIC['SQLCMDSERVER'])
+        (self.root / 'binary.dat').write_bytes(b'\x00' + SYNTHETIC['SQLCMDSERVER'].encode())
+        self.assertEqual(0, self.make_goal('check-secrets-exact').returncode)
+        explicit = self.root / 'reports/a space;$data.xml'
+        explicit.parent.mkdir()
+        explicit.write_text(SYNTHETIC['SQLCMDPASSWORD'])
+        self.assertEqual(0, self.make_goal('check-secrets-exact').returncode)
+        result = self.make_goal('check-secrets-exact', 'JUNIT=reports/a space;$data.xml')
+        self.assertIn('rc=2 reason=sensitive-content', result.stdout)
+        explicit.write_text('safe')
+        self.assertEqual(0, self.make_goal('check-secrets-exact').returncode)
+        late = self.root / 'docs/code_reviews/assets/late/new.xml'
+        late.parent.mkdir(parents=True)
+        late.write_text(SYNTHETIC['SQLCMDSERVER'])
+        result = self.make_goal('check-secrets-exact')
+        self.assertIn('rc=2 reason=sensitive-content', result.stdout)
+        late.write_text('Password' + '=pattern-only;')
+        self.assertIn('rc=2 reason=sensitive-content', self.make_goal('check-secrets-exact').stdout)
+
+    def test_public_exact_scan_source_refusals_without_leaks(self):
+        path = self.root / '.env.local'
+        def rejected():
+            result = self.make_goal('check-secrets-exact')
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn('rc=2', result.stdout)
+            for value in SYNTHETIC.values():
+                self.assertNotIn(value, result.stdout + result.stderr)
+        path.unlink()
+        rejected()
+        self.assertEqual(0, self.make_goal('check-secrets').returncode)
+        self.dotenv()
+        for mode in (0o644, 0):
+            path.chmod(mode)
+            rejected()
+        path.chmod(0o600)
+        for content in (b'\xff', b'SQLCMDUSER=only\n', b'UNKNOWN=bad\n'):
+            path.write_bytes(content)
+            rejected()
+        self.dotenv()
+        path.unlink()
+        path.mkdir()
+        rejected()
+        path.rmdir()
+        path.symlink_to('.gitignore')
+        rejected()
+        path.unlink()
+        self.dotenv()
+        (self.root / '.gitignore').write_text('.tmp/\n')
+        rejected()
+        (self.root / '.gitignore').write_text('.env.local\n.tmp/\n')
+        with patch.object(Path, 'read_text', side_effect=PermissionError):
+            self.code(2, lambda: self.stack.secrets(exact=True))
+        self.fake.overrides['git:ls-files'] = (128, '', 'fixture-secret')
+        self.code(2, lambda: self.stack.secrets(exact=True))
+        self.fake.overrides.clear()
+        bin_dir = self.root / 'unknown-git'
+        bin_dir.mkdir()
+        executable = bin_dir / 'git'
+        executable.write_text('#!/bin/sh\nexit 128\n')
+        executable.chmod(0o700)
+        result = self.make_goal('check-secrets-exact', environ={
+            **os.environ, 'PATH': str(bin_dir) + ':' + os.environ['PATH']})
+        self.assertIn('rc=2', result.stdout)
+        subprocess.run(['git', '-C', str(self.root), 'add', '-f', '--', '.env.local'], check=True)
+        rejected()
+
     def test_offline_goals_do_not_read_config(self):
         (self.root / '.env.local').unlink()
         with patch.object(self.stack, 'config', side_effect=AssertionError('config read')):
@@ -339,15 +515,90 @@ class SetupBuildTests(Fixture):
         executable.chmod(0o700)
         marker = self.root / 'executed'
         value = 'reports/a space; $(shell touch ' + str(marker) + ') $`data`.xml'
-        result = subprocess.run(['make', '-f', str(sql.ROOT / 'Makefile'), 'db-proof', 'JUNIT=' + value],
-                                env={**os.environ, 'PATH': str(bin_dir) + ':' + os.environ['PATH']},
-                                cwd=self.root, text=True, capture_output=True)
-        self.assertEqual(0, result.returncode)
-        self.assertEqual(value, result.stdout.strip())
+        environment = {**os.environ, 'PATH': str(bin_dir) + ':' + os.environ['PATH'],
+                       'PYBIN': '/missing/engine/python'}
+        spaced = bin_dir / 'selected python'
+        spaced.write_text('#!/bin/sh\nprintf "selected\\n"\n/usr/bin/printenv JUNIT\n')
+        spaced.chmod(0o700)
+        for assignment, expected in (([], value), (['PYBIN=' + str(spaced)], 'selected\n' + value)):
+            result = self.make_goal('db-proof', 'JUNIT=' + value, *assignment, environ=environment)
+            self.assertEqual(0, result.returncode)
+            self.assertEqual(expected, result.stdout.strip())
         self.assertFalse(marker.exists())
+
+    def test_make_python_refusals_are_safe_and_literal(self):
+        nonexecutable = self.root / 'not executable'
+        nonexecutable.write_text('fixture')
+        marker = self.root / 'executed'
+        for index, value in enumerate(('', str(nonexecutable), str(self.root / 'missing'),
+                                       sys.executable + ' -O', 'printf', '$(shell touch ' + str(marker) + ')')):
+            result = self.make_goal('check-secrets', 'PYBIN=' + value)
+            with self.subTest(case=index):
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn('rc=2 reason=project-python-unavailable', result.stdout)
+                if value:
+                    self.assertNotIn(value, result.stdout)
+        self.assertFalse(marker.exists())
+        wrong = self.root / 'wrong python'
+        wrong.write_text('#!/bin/sh\nexec ' + shlex.quote(sys.executable) + ' -B -c '
+                         + shlex.quote("import runpy,sys; sys.version_info=(3,15,2); "
+                                       "sys.argv=['scripts/sql.py','check-secrets']; "
+                                       "runpy.run_path('scripts/sql.py',run_name='__main__')") + '\n')
+        wrong.chmod(0o700)
+        result = self.make_goal('check-secrets', 'PYBIN=' + str(wrong))
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('rc=2 reason=python-or-platform', result.stdout)
+
+    def test_lint_only_validated_inventory_locations(self):
+        valid = ('sql/tests/Nested/test_fixture.sql', 'sql/Northwind/Authored/Nested/Fixture.sql')
+        for name in valid:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('SELECT 1;')
+        reports = [{'filepath': name, 'violations': [{'code': 'LT01', 'start_line_no': 7,
+                                                    'description': 'fixture-secret fixture.invalid'}]}
+                   for name in valid]
+        bad_paths = ('../fixture-secret.sql', '/fixture-secret.sql', valid[0].upper(),
+                     'sql/tests/Nested/../Nested/test_fixture.sql', 'sql/tests/missing.sql',
+                     './' + valid[0], str(self.root / valid[0]))
+        reports += [{'filepath': name, 'violations': [{'code': 'LT01', 'start_line_no': 7}]}
+                    for name in bad_paths]
+        reports += [{'filepath': valid[0], 'violations': [{'code': 'LT02', 'start_line_no': line}]}
+                    for line in (True, False, 0, -1, 1.5, '7', None)]
+        reports += [{'filepath': valid[0], 'violations': [{'code': code, 'start_line_no': 8}]}
+                    for code in ('fixture-secret', '', None, 'LT01\n', 1)]
+        self.fake.overrides['lint'] = (1, json.dumps(reports), 'fixture-secret')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.code(5, self.stack.lint)
+        locations = [line for line in out.getvalue().splitlines() if line.startswith('lint file=')]
+        self.assertEqual([f'lint file={name} line=7 rule=LT01' for name in valid], locations)
+        for private in ('fixture-secret', 'fixture.invalid', str(self.root)):
+            self.assertNotIn(private, out.getvalue())
 
 
 class ExtractTests(Fixture):
+    def test_lexer_preserves_literal_and_identifier_boundaries(self):
+        valid = ("SELECT '/*', '--', 'can''t */ INSERT'; -- CREATE USER\nSELECT 1;",
+                 'SELECT [INSERT]], /* --]], GRANT], "CREATE"" USER /* --", @INSERT; ',
+                 '/* outer /* INSERT nested */ CREATE USER */ SELECT 1;')
+        for text in valid:
+            with self.subTest(text=text):
+                self.fake.extract_edit = lambda tree, value=text: (tree / 'Tables/Object0.sql').write_text(value)
+                self.stack.extract()
+                self.assertEqual(36, len(list((self.root / 'sql/Northwind/Imported').rglob('*.sql'))))
+
+    def test_lexer_rejects_hidden_forbidden_code_and_unterminated_input(self):
+        invalid = ("SELECT '--'; INSERT INTO x;", "SELECT '/*'; GRANT x;",
+                   'CREATE/* outer /* nested */ gap */USER bad;', 'ALTER--gap\nROLE bad;',
+                   "SELECT 'unclosed", 'SELECT [unclosed]]', 'SELECT "unclosed""',
+                   '/* outer /* nested */', 'SELECT 1; /* unclosed')
+        for text in invalid:
+            with self.subTest(text=text):
+                self.fake.extract_edit = lambda tree, value=text: (tree / 'Tables/Object0.sql').write_text(value)
+                self.code(2, self.stack.extract)
+                self.old_tree()
+
     def test_actual_atomic_exchange_nonempty_and_pruning(self):
         def edit(tree):
             for name in ('Security', 'nested/uSeRs', 'nested/Permissions', 'Roles', 'Logins', 'ApplicationRoles'):
@@ -444,10 +695,12 @@ class TargetGuardTests(Fixture):
                  '/p:BlockOnPossibleDataLoss=True', '/TargetEncryptConnection:True',
                  '/TargetTrustServerCertificate:True')
         for flag in flags: self.assertIn(flag, publish)
-        connections = [env for argv, env, _ in calls if '-Q' in argv or '/Action:Publish' in argv]
-        self.assertTrue(all({k: env[k] for k in sql.KEYS} == SYNTHETIC for env in connections))
-        for argv, _, _ in calls:
+        self.assertIn('/TargetPassword:' + SYNTHETIC['SQLCMDPASSWORD'], publish)
+        for argv, env, _ in calls:
+            expected = {'SQLCMDPASSWORD': SYNTHETIC['SQLCMDPASSWORD']} if '-Q' in argv else {}
+            self.assertEqual(expected, {key: env[key] for key in sql.KEYS if key in env})
             if '-Q' in argv:
+                self.assertEqual(SYNTHETIC['SQLCMDDBNAME'], argv[argv.index('-d') + 1])
                 self.assertIn('--encrypt-connection=mandatory', argv)
                 self.assertIn('-C', argv); self.assertIn('-b', argv)
                 self.assertNotIn('-P', argv)
@@ -848,6 +1101,72 @@ class JUnitParserTests(unittest.TestCase):
 
 
 class ProofTests(Fixture):
+    def test_formatter_hash_and_observation_boundary(self):
+        events = []
+        original_parse, original_write = sql.parse_junit, sql.atomic_write
+        observed = datetime(2026, 11, 27, 12, 34, 56, tzinfo=timezone.utc)
+        out = io.StringIO()
+        def execute(argv, **kwargs):
+            result = self.fake(argv, **kwargs)
+            if 'EXEC tSQLt.XmlResultFormatter;' in argv:
+                events.append('captured')
+            return result
+        def parse(raw):
+            events.append('parse')
+            return original_parse(raw)
+        def write(path, data):
+            self.assertNotIn('formatter_input_sha256=', out.getvalue())
+            original_write(path, data)
+            events.append('written')
+        self.stack.executor = execute
+        reports = []
+        for host in ('first.invalid', 'second.invalid'):
+            self.fake.xml = GOOD_XML.replace('hostname="fixture.invalid"', 'hostname="' + host + '"')
+            expected = hashlib.sha256(self.fake.xml.encode('utf-8')).hexdigest()
+            events.clear()
+            out.seek(0); out.truncate()
+            with patch('sql.datetime') as clock, patch('sql.parse_junit', side_effect=parse), \
+                    patch('sql.atomic_write', side_effect=write), contextlib.redirect_stdout(out):
+                clock.now.side_effect = lambda tz: events.append('observed') or observed
+                self.prove()
+                clock.now.assert_called_once_with(timezone.utc)
+            self.assertEqual(['captured', 'observed', 'parse', 'written'], events)
+            self.assertIn('formatter_input_sha256=' + expected, out.getvalue())
+            self.assertIn('formatter_observed_at_utc=2026-11-27T12:34:56Z', out.getvalue())
+            reports.append(((self.root / 'reports/canary.xml').read_bytes(), expected))
+        self.assertEqual(reports[0][0], reports[1][0])
+        self.assertNotEqual(reports[0][1], reports[1][1])
+        self.assertNotIn(b'formatter_', reports[0][0])
+
+    def test_formatter_hash_uses_decoded_normalized_input(self):
+        transport = GOOD_XML.replace('<system-out/>', '<system-out>\ufffd\nfixture</system-out>')
+        wire = transport.encode().replace(b'\xef\xbf\xbd', b'\xff').replace(b'\n', b'\r\n')
+        result = sql.subprocess_executor([sys.executable, '-B', '-c',
+            'import sys; sys.stdout.buffer.write(' + repr(wire) + ')'],
+            cwd=self.root, env=self.stack.env, timeout=10)
+        self.assertEqual(transport, result.stdout)
+        self.fake.xml = result.stdout
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.prove()
+        expected = hashlib.sha256(transport.encode('utf-8')).hexdigest()
+        self.assertIn('formatter_input_sha256=' + expected, out.getvalue())
+        self.assertNotEqual(hashlib.sha256(wire).hexdigest(), expected)
+        stamp = re.search(r'formatter_observed_at_utc=(\S+)', out.getvalue()).group(1)
+        self.assertEqual(stamp, datetime.strptime(stamp, '%Y-%m-%dT%H:%M:%SZ').strftime('%Y-%m-%dT%H:%M:%SZ'))
+
+    def test_unaccepted_artifact_has_no_formatter_receipt(self):
+        for stage in ('parse', 'custody', 'write'):
+            out = io.StringIO()
+            manager = (patch('sql.parse_junit', side_effect=sql.Refusal(1, 'junit', 'invalid-xml'))
+                       if stage == 'parse' else patch('sql.atomic_write', side_effect=sql.Refusal(1, 'junit', 'atomic-write-failed'))
+                       if stage == 'write' else patch.object(self.stack, 'junit_path', side_effect=[
+                           self.root / 'result.xml', sql.Refusal(2, 'junit', 'path-changed')]))
+            with manager, contextlib.redirect_stdout(out):
+                self.code(2 if stage == 'custody' else 1, lambda: self.prove('result.xml'))
+            self.assertNotIn('formatter_input_sha256=', out.getvalue())
+            self.assertFalse((self.root / 'result.xml').exists())
+
     def test_current_success_stage_order(self):
         old = self.root / 'reports/canary.xml'
         old.parent.mkdir()
@@ -905,6 +1224,7 @@ class ProofTests(Fixture):
             self.assertNotIn('fixture-secret', data); self.assertNotIn('fixture.invalid', data)
             self.assertEqual('1', ET.fromstring(data).get(counter))
             self.assertNotIn('JUnit ', out.getvalue())
+            self.assertRegex(out.getvalue(), r'formatter_input_sha256=[0-9a-f]{64} formatter_observed_at_utc=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z')
         self.fake.xml = GOOD_XML.replace('name="test Products table exists"/>',
             'name="test Products table exists"><failure/></testcase>')
         self.code(1, self.prove)  # green counters cannot override failing host projection
@@ -920,6 +1240,7 @@ class ProofTests(Fixture):
             out = io.StringIO()
             with contextlib.redirect_stdout(out): self.code(code, self.prove)
             self.assertNotIn('JUnit ', out.getvalue())
+            self.assertNotIn('formatter_input_sha256=', out.getvalue())
             self.assertFalse((self.root / 'reports/canary.xml').exists())
             self.assertFalse(any('EXEC tSQLt.XmlResultFormatter;' in c[0] for c in self.fake.calls))
 
@@ -945,6 +1266,7 @@ class ProofTests(Fixture):
                 with contextlib.redirect_stdout(out): self.code(code, self.prove)
                 self.assertFalse((self.root / 'reports/canary.xml').exists())
                 self.assertNotIn('JUnit ', out.getvalue())
+                self.assertNotIn('formatter_input_sha256=', out.getvalue())
             self.fake.overrides.pop(stage)
 
 
@@ -970,6 +1292,9 @@ class RedactionTests(Fixture):
                     for value in (*SYNTHETIC.values(), str(self.root)):
                         self.assertNotIn(value, out.getvalue())
                     self.assertFalse((self.root / 'result.xml').exists())
+                    for argv, env, _ in self.fake.calls:
+                        expected = {'SQLCMDPASSWORD': SYNTHETIC['SQLCMDPASSWORD']} if '-Q' in argv else {}
+                        self.assertEqual(expected, {key: env[key] for key in sql.KEYS if key in env})
 
     def test_never_echo_streams_argv_env_or_exception(self):
         for outcome in ((1, 'fixture-secret', 'fixture.invalid'),
@@ -1209,6 +1534,33 @@ class PinnedSourceContractTests(LocalContractAssertions, unittest.TestCase):
 
 
 class RepositoryContractTests(LocalContractAssertions, Fixture):
+    def assert_canary_hashes(self, root):
+        for path, expected in CANARY_SHA256.items():
+            self.assertEqual(expected, hashlib.sha256((root / path).read_bytes()).hexdigest(), path)
+
+    def test_canary_mutation_stays_red_after_changed_baseline_commit(self):
+        for changed in CANARY_SHA256:
+            with self.subTest(path=changed), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                subprocess.run(['git', 'init', '-q', str(root)], check=True, capture_output=True)
+                for path in CANARY_SHA256:
+                    target = root / path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes((sql.ROOT / path).read_bytes())
+                self.assert_canary_hashes(root)
+                target = root / changed
+                target.write_bytes(target.read_bytes() + b'\n-- changed baseline\n')
+                subprocess.run(['git', '-C', str(root), 'add', '--', *CANARY_SHA256],
+                               check=True, capture_output=True)
+                subprocess.run(['git', '-C', str(root), '-c', 'user.name=Canary Fixture',
+                                '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false',
+                                '-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'Changed synthetic baseline'],
+                               check=True, capture_output=True)
+                self.assertEqual(target.read_bytes(), subprocess.check_output(
+                    ['git', '-C', str(root), 'show', 'HEAD:' + changed]))
+                with self.assertRaises(AssertionError):
+                    self.assert_canary_hashes(root)
+
     def test_exact_pins_projects_lint_and_canary(self):
         root = sql.ROOT
         self.assertEqual({'version': '10.0.401', 'rollForward': 'major', 'allowPrerelease': False},
@@ -1231,9 +1583,7 @@ class RepositoryContractTests(LocalContractAssertions, Fixture):
         self.assertIn("OBJECT_ID(N'dbo.Products', N'U')", canary)
         self.assertIn("N'tSQLt.TestClass'", canary)
         self.assertNotRegex(canary, r'FakeTable|NewTestClass|INSERT|SELECT\s+\*|\bCOMMIT\b|\bROLLBACK\b')
-        for p in canary_paths:
-            self.assertEqual(subprocess.check_output(['git', '-C', str(root), 'show', 'HEAD:' + p]),
-                             (root / p).read_bytes(), p)
+        self.assert_canary_hashes(root)
         lint = (root / '.sqlfluff').read_text()
         for term in ('dialect = tsql', 'templater = raw', 'max_line_length = 120'): self.assertIn(term, lint)
 

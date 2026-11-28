@@ -124,8 +124,17 @@ Push и публикация в это руководство не входят.
 
 ## 2. Предпосылки на Mac
 
+Таблицы версий и результаты проходов ниже исторические. Текущий контракт стека —
+[README.md](../../README.md): Python3.12, поддержанные stable SDK10/11 и прежний
+подготовленный cache. По умолчанию make выбирает `python3` из PATH; только явный
+command-line `make PYBIN='<путь к prepared executable Python 3.12>' <цель>` выбирает
+Python проекта. Пробел в пути допустим, дополнительные аргументы — нет; inherited
+`PYBIN` движка игнорируется. Неверная версия/пустой/неисполняемый путь дают отказ2.
+Можно объявить уже подготовленный Python временным PATH конкретной команды;
+это не разрешает установку, смену shell config, setup или restore.
+
 Нужны macOS, Git, zsh, rg, подготовленное окружение Python 3.12 с Copier и
-PyYAML, .NET SDK 10, go-sqlcmd и авторизованный Codex CLI. Движок — обычный клон
+PyYAML, .NET SDK по текущему README, go-sqlcmd и авторизованный Codex CLI. Движок — обычный клон
 Planveyor без незакоммиченных изменений, путь к нему не идёт через символические
 ссылки. Как подготовить окружение и проверить установку, описано в руководстве
 «Установка Planveyor», `docs/guides/install.ru.md` в клоне движка. Клон переключите
@@ -232,14 +241,15 @@ git -C "$TMPDIR" rev-parse --is-inside-work-tree
 
 Особого внимания требуют две проверки.
 
-- Команда `zsh -lc 'python3 --version'` должна напечатать Python 3.12. Роли
-  запускают команды в login shell, а `Makefile` sibling вызывает голый `python3`. В
+- Команда `zsh -lc 'python3 --version'` проверяет default Python3.12 ролей.
+  По умолчанию `Makefile` sibling вызывает `python3` из PATH. В
   проходе login shell ролей нашёл Python 3.14.8, и обвязка отказала с кодом 2
   (`reason=python-or-platform`). Сам Planveyor передаёт ролям свой интерпретатор
   через `PYBIN`, поэтому его это не задело. Строка `export PATH` из этого раздела
   действует только на вкладку и не доказывает, какой Python найдёт login shell
-  ролей, поэтому эту проверку выполняют отдельно. Как поставить Python 3.12 первым
-  и в login shell, решаете вы, например порядком `PATH` в `~/.zprofile`. В
+  ролей, поэтому эту проверку выполняют отдельно. Если default неверен, текущую
+  project-команду запускают с явно выбранным prepared executable или разрешённым
+  command-scoped PATH; постоянная настройка остаётся у Owner. В
   проходе роли обошли отказ сами, запуская команды без login shell; на это не
   рассчитывайте. В обновлении 28–29 октября login shell ролей нашёл Python
   3.15.2, и роли запускали `make` с временным префиксом `PATH` к Python 3.12.
@@ -1263,6 +1273,32 @@ Planveyor обновили на месте, `architect` и `run` заведут 
 
 ## 11. Отказы и остановки
 
+Для текущего набора нужны девять уникальных identities: восемь тестов процедуры
+и один реальный Products canary, root9/0/0/0 и согласованные suites8+1. Исторический
+proof адаптации с одним testcase не заменяет полный текущий. Coder и Reviewer
+получают последовательные независимые JUnit с разными путями на одном snapshot.
+
+`make check-secrets` не читает `.env.local` и проверяет шаблоны. Отдельный явный
+`make check-secrets-exact` читает разрешённый источник только внутри обвязки и
+добавляет literal UTF-8 сервер/пароль к тому же inventory, включая JUnit/assets,
+без SQL, сети, regex/case-folding или раскрытия значений. Invalid source/unknown
+Git дают отказ2. Final exact scan выполняется после обоих новых XML и итоговых
+review artifacts; synthetic scan не заменяет допуска к действующему источнику.
+
+RunAll nonzero с подтверждённым failed/error test даёт rc1; transport/read failure
+или timeout — rc4. В обоих случаях formatter не читается и старый XML не выдаётся
+за новый. Если RunAll успешен, а formatter даёт valid-red XML, новый cleaned XML
+записывается и итог остаётся rc1. Пароль в env получает только конкретный sqlcmd;
+Git, dotnet/MSBuild и Publish его не наследуют, SqlPackage argv auth сохранён.
+
+`formatter_input_sha256` и `formatter_observed_at_utc` — безопасные stdout fields
+после valid parse/custody/atomic write, также для valid-red. Hash относится к
+UTF-8 строке после replacement invalid UTF-8 и newline normalization subprocess,
+UTC фиксируется после capture до parse; это не hash транспортных bytes. Поля
+не добавляются в XML и не доказывают независимость либо green verdict.
+Lint раскрывает только проверенные relative paths из authored/tests inventory,
+положительную целую строку и rule code; SQL/descriptions скрыты.
+
 Для разбора отказов сохраняйте команду, вход, время начала и конца, рабочий
 каталог, вывод без секретов и код возврата. Удобное место — `.tmp/` sibling.
 Различайте код `make` и код обвязки. `make` возвращает 2 при любом упавшем
@@ -1559,8 +1595,9 @@ followups `external_clean_noop`, PI `clean_noop`, `final_docs_commit=no_op`.
 
 В обновлении 28–29 октября роли вместо запуска без login shell ставили перед
 `make` временный префикс `PATH` к Python 3.12, и владелец принял это задним
-числом и только для того прохода. Надёжнее заранее поставить Python 3.12 первым
-и в login shell (раздел 2).
+числом и только для того прохода. Текущий выбор project Python через prepared PATH
+или command-line `make PYBIN=<executable>` описан в разделе2; история этого ответа
+не является разрешением менять shell config или установки.
 
 #### О13. Extract вернул `CREATE USER` или файлы безопасности
 

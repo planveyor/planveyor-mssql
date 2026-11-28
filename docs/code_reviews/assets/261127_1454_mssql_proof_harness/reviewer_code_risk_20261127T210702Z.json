@@ -1,0 +1,264 @@
+{
+  "run_id": "reviewer_code_risk-20261127T210702Z",
+  "lane_id": "reviewer_code_risk",
+  "runner_id": "codex",
+  "session_key": "reviewer_code_risk",
+  "sid": "N/A (why=native collab SID не предоставлен; private identity не собиралась)",
+  "profile": "native-collab",
+  "model": "gpt-6.1-sol",
+  "reasoning_effort": "ultra",
+  "prompt_file": "docs/tools/prompts/reviewer_status_driven.md",
+  "target_ref": "BUNDLE=current",
+  "coverage_domains": [
+    "correctness",
+    "tests quality",
+    "security/privacy",
+    "subprocess/timeouts",
+    "races/locks/atomicity",
+    "data/migrations",
+    "performance",
+    "observability",
+    "integrations",
+    "supply chain",
+    "failure semantics"
+  ],
+  "findings": [],
+  "lane_status": "no_findings",
+  "no_findings_reason": "Статический same-file B1 rerun не выявил новых risk findings. В exact-ветви literal/pattern refusal путь полностью заменён статическим marker; public-make regression покрывает server/password × basename/ancestor и pattern-only. Current Q7 Coder proof и retained108-test offline пакет связаны с fd3a8bf3 по свежему producer и read-only audit. Независимые Reviewer execution и окончательная B1 reconciliation остаются за contracts/finalizer.",
+  "limits": [
+    "Только статический risk review и read-only structured audit Coder evidence; проектные make/offline/db-proof/check-secrets-exact в этой lane не запускались.",
+    "Новая zero-findings risk generation не является final review/aggregate verdict, самостоятельным runtime proof либо закрытием B1. Старое red review/open B1 не изменяется; same-file rewrite и remaining gates принадлежат contracts/finalizer.",
+    "Actual terminal make0 сохранённых Coder invocations известен из primary plan evidence; wrapper0 и108/0/0 прочитаны в retained safe logs. Отсутствие leaf до Coder attempt взято из сохранённого custody evidence, нынешние regular/symlink-free/untracked и XML bytes проверены независимо.",
+    "Действующий .env.local/значения не читались; SQL/live, setup/restore/Extract, target/draft/review/XML edits, stage/commit/push и другие subagents отсутствуют. Supersession меняет только role-owned current/superseded_by старой compact row; прежний support остаётся byte-immutable."
+  ],
+  "written_at": "2026-11-27T21:07:02Z",
+  "current": true,
+  "source_refs": [
+    "docs/plans/261127_1454_mssql_proof_harness.md",
+    "docs/code_drafts/261127_1454_mssql_proof_harness__code_draft.md",
+    "docs/code_reviews/261127_1454_mssql_proof_harness.md",
+    "docs/tools/prompts/reviewer_status_driven.md",
+    "docs/playbooks/review_staged_or_commit.md",
+    "scripts/sql.py:692",
+    "scripts/sql.py:721",
+    "scripts/test_sql.py:356",
+    "Makefile",
+    "README.md",
+    "docs/stack_brief.md",
+    "docs/tools/mssql_walkthrough.md",
+    "sql/tests/GetReorderCandidatesTests/test_T2_active_shortage_is_returned.sql",
+    "docs/code_reviews/assets/261127_1454_mssql_proof_harness/reviewer_code_risk_20261127T160808Z.json",
+    "docs/code_reviews/assets/261127_1454_mssql_proof_harness/coder.junit.xml",
+    "docs/code_reviews/assets/261127_1454_mssql_proof_harness/coder.b1.junit.xml",
+    ".tmp/mssql-proof-harness/20261127T162629Z-b1-offline01/offline.before.snapshot.json",
+    ".tmp/mssql-proof-harness/20261127T162629Z-b1-offline01/offline.after.snapshot.json",
+    ".tmp/mssql-proof-harness/20261127T162629Z-b1-offline01/test.log",
+    ".tmp/mssql-proof-harness/20261127T205119Z-coder-b1-proof01/coder.db-proof.log",
+    ".tmp/mssql-proof-harness/20261127T205119Z-coder-b1-proof01/coder.before.snapshot.json",
+    ".tmp/mssql-proof-harness/20261127T205119Z-coder-b1-proof01/coder.after.snapshot.json"
+  ],
+  "delta": "После предыдущей risk generation af916ba2 изменились только scripts/sql.py и scripts/test_sql.py: exact-mode отказ скрывает полный path, добавлен один public-make test с пятью synthetic subcases. Остальные пять implementation/doc targets и режимы совпадают с baseline support.",
+  "outcome": "Новых risk findings нет; ready для helper-selected handoff в contracts/finalizer, который выполняет независимые offline/Reviewer Q7 proof/final exact scan и сам переписывает canonical review/B1.",
+  "rerun_context": {
+    "mode": "incremental",
+    "baseline_artifact": "docs/code_reviews/261127_1454_mssql_proof_harness.md",
+    "previous_risk_run": "reviewer_code_risk-20261127T160808Z",
+    "canonical_blocker_ref": "docs/code_reviews/261127_1454_mssql_proof_harness.md#B1",
+    "classification": "same-contract reroute",
+    "trusted_unaffected_surfaces": "Пять unchanged target file records подтверждены fresh producer против immutable prior support; старые runtime результаты не объявляются current execution.",
+    "risk_reconciliation": "Источник прежнего risk:R1 в текущем code path устранён; final canonical Current state для B1 не пишется risk lane. Новых независимых defects либо scope gap не выявлено.",
+    "loop_signal": "Новый material closure evidence: static redaction fix, пять public-make subcases, новый108-test Coder offline пакет, Planner .b1 restamp, actual Q7 и новый Coder proof. Это не symptom-only повтор прежнего blocker."
+  },
+  "audit_observations": {
+    "artifact_audit": {
+      "snapshot_projections_equal": true,
+      "target_records_match_current_bytes": true,
+      "snapshot_count": 4,
+      "head": "ad0b2f65762c827640ff0202926329c5e44c8d61",
+      "bundle_sha256": "fd3a8bf33e2469b37764562910b6f23b4f28cf7c842e0e3be24f3bb2d936d14d",
+      "target_count": 7,
+      "changed_targets_since_previous_risk": [
+        "scripts/sql.py",
+        "scripts/test_sql.py"
+      ],
+      "coder_junit": {
+        "path": "docs/code_reviews/assets/261127_1454_mssql_proof_harness/coder.b1.junit.xml",
+        "sha256": "29499c0f69a403fdaef008c83e4028889041e2332b5f5eccc05a5b4bd0961d6f",
+        "size_bytes": 1174,
+        "root": {
+          "tests": 9,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        },
+        "suites": [
+          {
+            "name": "GetReorderCandidatesTests",
+            "tests": 8,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0
+          },
+          {
+            "name": "StackAdaptationTests",
+            "tests": 1,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0
+          }
+        ],
+        "unique_identities": 9,
+        "exact_inventory": true,
+        "mtime_utc": "2026-11-27T20:50:29.497218+00:00",
+        "formatter_input_sha256": "2efa0ccfe9c42877636fb9404aa19b3e1804a92a58cf76c8a1c2690fe18d987d",
+        "formatter_observed_at_utc": "2026-11-27T20:50:29Z",
+        "attempt_started": "2026-11-27T20:50:21Z",
+        "attempt_finished": "2026-11-27T20:50:41Z"
+      },
+      "retained_offline": {
+        "wrapper_rc": 0,
+        "tests": 108,
+        "failures": 0,
+        "errors": 0
+      },
+      "canary_hashes_match": true,
+      "protected_sha256": {
+        "docs/code_reviews/261127_1454_mssql_proof_harness.md": "50fa3dc08460ca1ca847dc966095cfadb687549bd11e06e9be12c931cc00de0e",
+        "docs/code_reviews/assets/261127_1454_mssql_proof_harness/reviewer_code_risk_20261127T160808Z.json": "5db302e5503cfc270e76b2e64f44860576dba192177faabbda50ca77a859e523",
+        "docs/code_reviews/assets/261127_1454_mssql_proof_harness/coder.junit.xml": "29499c0f69a403fdaef008c83e4028889041e2332b5f5eccc05a5b4bd0961d6f",
+        "docs/code_reviews/assets/261127_1454_mssql_proof_harness/coder.b1.junit.xml": "29499c0f69a403fdaef008c83e4028889041e2332b5f5eccc05a5b4bd0961d6f",
+        "docs/code_drafts/261127_1454_mssql_proof_harness__code_draft.md": "55b545203d8522e871b146cf0aa01bf65ab0d6dcbf82b451fdc9e90f80b150a3"
+      },
+      "reviewer_b1_xml_absent": true
+    },
+    "scope_check_before_write": "rc0/scope_ok; all-history validated, selected old support stale_producer и review needs_reviewer_rerun до новой risk generation",
+    "ordinary_plan_lint_before_write": "rc0 без diagnostics",
+    "exact_target_diff_check": "git diff HEAD --check по exact7 rc0",
+    "static_b1_analysis": {
+      "source": "scripts/sql.py:721-724",
+      "literal_refusal": "Exact matcher оставлен без ослабления; exact=True выбирает только статический secrets rejected-file=<redacted>.",
+      "pattern_refusal": "Retained pattern matcher использует ту же exact redaction ветвь; dynamic path не попадает в exact stdout.",
+      "ordinary_mode": "При exact=False сохраняется прежний JSON path diagnostics; обычный скан и config/read boundary не менялись.",
+      "regression": "SetupBuildTests.test_public_exact_scan_redacts_secret_basenames_and_ancestors: server/password × basename/ancestor (4), separate pattern-only refusal с обоими значениями в basename (1); assertions nonzero make, wrapper rc2, redacted marker, отсутствие обоих значений/path в stdout/stderr и ordinary bare rc0.",
+      "unchanged_guards": "Inventory/exclusions/config/Path/Git/JUnit/target/atomic/SQL stages, nine identities и immutable canary hashes сохранены; match→refusal2 не меняет значение результата."
+    },
+    "reviewer_runtime_attempts": 0,
+    "reviewer_b1_xml_state": "absent; собственный Reviewer proof ещё не выполнялся",
+    "final_review_state": "existing red/open B1 оставлен byte-for-byte для contracts same-file rewrite"
+  },
+  "target_snapshot":
+{
+  "bundle_sha256": "fd3a8bf33e2469b37764562910b6f23b4f28cf7c842e0e3be24f3bb2d936d14d",
+  "code_draft": "docs/code_drafts/261127_1454_mssql_proof_harness__code_draft.md",
+  "files": [
+    {
+      "git_mode": "100644",
+      "path": "Makefile",
+      "sha256": "da52910330f3f69da59f1e95921fb7a18622ac9f7720d3495cc7f604d8e5fa7f",
+      "size_bytes": 842
+    },
+    {
+      "git_mode": "100644",
+      "path": "README.md",
+      "sha256": "39b7ac1ae261e7f1ed990104c1d276fb8aca465b78106e872442a87064168003",
+      "size_bytes": 19268
+    },
+    {
+      "git_mode": "100644",
+      "path": "docs/stack_brief.md",
+      "sha256": "efa71e4a71c53c39b147baeba3397fe5baf40161469d24cb19b8f31ea3eb16b6",
+      "size_bytes": 18427
+    },
+    {
+      "git_mode": "100644",
+      "path": "docs/tools/mssql_walkthrough.md",
+      "sha256": "cd8f0f8bc0148c653aed1bef3a1ec94359ebe23ff8c6256af841528085196c62",
+      "size_bytes": 139804
+    },
+    {
+      "git_mode": "100644",
+      "path": "scripts/sql.py",
+      "sha256": "e59202ec730a6aba0f5e81e33b479f231fe159aa819f0c3da4ffe6fc99937ef2",
+      "size_bytes": 37609
+    },
+    {
+      "git_mode": "100644",
+      "path": "scripts/test_sql.py",
+      "sha256": "eae232f6772a8c62b55d02734184f072efaeb18852f4112119b7b4e64d0a3636",
+      "size_bytes": 113439
+    },
+    {
+      "git_mode": "100644",
+      "path": "sql/tests/GetReorderCandidatesTests/test_T2_active_shortage_is_returned.sql",
+      "sha256": "4b4cd289a8eeedafd755ad965448067a7d0761e24e82ca3dce1dda2aa6ce80e5",
+      "size_bytes": 1004
+    }
+  ],
+  "hash_basis": "sha256 over canonical JSON (ensure_ascii=False, sort_keys=True, separators=(',', ':')) of hash_basis_payload; targets come from the primary code_draft_meta.targets, are normalized to repo-relative POSIX paths, sorted by path, and each file authenticates its bytes plus normalized git_mode (100755 iff the owner-execute bit is set, otherwise 100644)",
+  "hash_basis_payload": {
+    "algorithm": "sha256",
+    "files": [
+      {
+        "git_mode": "100644",
+        "path": "Makefile",
+        "sha256": "da52910330f3f69da59f1e95921fb7a18622ac9f7720d3495cc7f604d8e5fa7f",
+        "size_bytes": 842
+      },
+      {
+        "git_mode": "100644",
+        "path": "README.md",
+        "sha256": "39b7ac1ae261e7f1ed990104c1d276fb8aca465b78106e872442a87064168003",
+        "size_bytes": 19268
+      },
+      {
+        "git_mode": "100644",
+        "path": "docs/stack_brief.md",
+        "sha256": "efa71e4a71c53c39b147baeba3397fe5baf40161469d24cb19b8f31ea3eb16b6",
+        "size_bytes": 18427
+      },
+      {
+        "git_mode": "100644",
+        "path": "docs/tools/mssql_walkthrough.md",
+        "sha256": "cd8f0f8bc0148c653aed1bef3a1ec94359ebe23ff8c6256af841528085196c62",
+        "size_bytes": 139804
+      },
+      {
+        "git_mode": "100644",
+        "path": "scripts/sql.py",
+        "sha256": "e59202ec730a6aba0f5e81e33b479f231fe159aa819f0c3da4ffe6fc99937ef2",
+        "size_bytes": 37609
+      },
+      {
+        "git_mode": "100644",
+        "path": "scripts/test_sql.py",
+        "sha256": "eae232f6772a8c62b55d02734184f072efaeb18852f4112119b7b4e64d0a3636",
+        "size_bytes": 113439
+      },
+      {
+        "git_mode": "100644",
+        "path": "sql/tests/GetReorderCandidatesTests/test_T2_active_shortage_is_returned.sql",
+        "sha256": "4b4cd289a8eeedafd755ad965448067a7d0761e24e82ca3dce1dda2aa6ce80e5",
+        "size_bytes": 1004
+      }
+    ],
+    "schema_version": "review_target_snapshot.hash_basis.v2"
+  },
+  "plan": "docs/plans/261127_1454_mssql_proof_harness.md",
+  "schema_version": "review_target_snapshot.v2",
+  "target": "BUNDLE=current bundle_sha256=fd3a8bf33e2469b37764562910b6f23b4f28cf7c842e0e3be24f3bb2d936d14d",
+  "target_paths": [
+    "Makefile",
+    "README.md",
+    "docs/stack_brief.md",
+    "docs/tools/mssql_walkthrough.md",
+    "scripts/sql.py",
+    "scripts/test_sql.py",
+    "sql/tests/GetReorderCandidatesTests/test_T2_active_shortage_is_returned.sql"
+  ],
+  "target_snapshot": {
+    "bundle_sha256": "fd3a8bf33e2469b37764562910b6f23b4f28cf7c842e0e3be24f3bb2d936d14d",
+    "target": "BUNDLE=current"
+  }
+}
+}
+
